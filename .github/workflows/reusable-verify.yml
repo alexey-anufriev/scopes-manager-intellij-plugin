@@ -220,8 +220,23 @@ jobs:
           fi
         }
 
+        retryable_dependency_failure() {
+          local attempt_log="$1"
+          local failure_summary
+          failure_summary=$(sed -n '/^\* What went wrong:/,/^\* Try:/p' "$attempt_log")
+
+          local dependency_failure='^[[:space:]>]*Could not (find [^[:space:]]+:[^[:space:]]+:[^[:space:]]+|(GET|HEAD|get resource) .?https?://)'
+          if grep -Eq "$dependency_failure" <<< "$failure_summary"; then
+            return 0
+          fi
+
+          # Gradle --info can log a 429 before summarizing it as a plugin lookup failure.
+          grep -Eq '^Plugin \[.*\] was not found' <<< "$failure_summary" &&
+            grep -Eq '^Failed to get resource: (GET|HEAD)\. \[HTTP 429: https://repo\.maven\.apache\.org/' "$attempt_log"
+        }
+
         max_attempts=1
-        if [ "${{ matrix.containerized }}" = "true" ]; then
+        if [ "${{ matrix.containerized }}" = "true" ] || [ "${{ matrix.name }}" = "plugin-verifier" ]; then
           max_attempts=3
         fi
 
@@ -239,17 +254,12 @@ jobs:
             break
           fi
 
-          if [ "$attempt" -eq "$max_attempts" ]; then
+          if [ "$attempt" -eq "$max_attempts" ] || ! retryable_dependency_failure "$ATTEMPT_LOG"; then
             exit "$command_status"
           fi
 
           retry_delay=90
           if [ "$attempt" -eq 2 ]; then
-            # Only dependency resolution failures qualify for the delayed retry.
-            DEPENDENCY_FAILURES='Could not find [^[:space:]]+:[^[:space:]]+:[^[:space:]]+|Could not (GET|HEAD|get resource) .?https?://'
-            if ! sed -n '/^\* What went wrong:/,/^\* Try:/p' "$ATTEMPT_LOG" | grep -E "$DEPENDENCY_FAILURES" >/dev/null; then
-              exit "$command_status"
-            fi
             retry_delay=3600
           fi
 
