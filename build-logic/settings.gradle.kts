@@ -1,6 +1,10 @@
 pluginManagement {
     repositories {
-        mavenCentral()
+        mavenCentral {
+            content {
+                excludeModule("org.gradle.kotlin.kotlin-dsl", "org.gradle.kotlin.kotlin-dsl.gradle.plugin")
+            }
+        }
         gradlePluginPortal()
     }
 }

@@ -27,7 +27,7 @@ dependencies {
         bundledPlugin("com.intellij.tasks")
         bundledPlugin("com.intellij.mcpServer")
         testFramework(TestFrameworkType.Starter)
-        pluginVerifier()
+        pluginVerifier(libs.versions.intellijPluginVerifier)
         zipSigner()
     }
 
