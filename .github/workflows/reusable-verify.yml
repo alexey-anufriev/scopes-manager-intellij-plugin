@@ -97,7 +97,8 @@ jobs:
       run: |
         set -euo pipefail
         seed_gradle_home="$RUNNER_TEMP/gradle-dependency-seed"
-        ./gradlew --gradle-user-home "$seed_gradle_home" --no-daemon -p build-logic jar
+        # Root configuration resolves its plugin classpath and builds the included build logic.
+        ./gradlew --gradle-user-home "$seed_gradle_home" --no-daemon help
         tar --exclude='*.lock' --exclude=gc.properties --mode=a+rX \
           -C "$seed_gradle_home/caches" -cf "$RUNNER_TEMP/gradle-dependency-cache.tar" modules-2
 
