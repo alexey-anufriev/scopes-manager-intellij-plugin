@@ -69,6 +69,8 @@ jobs:
     name: Build Plugin Artifact
     needs: prepare
     runs-on: ubuntu-latest
+    outputs:
+      gradle_dependency_cache_available: ${{ steps.upload-gradle-dependencies.outcome == 'success' }}
 
     steps:
     - name: Fetch Sources
@@ -86,6 +88,28 @@ jobs:
 
     - name: Build Plugin Outputs
       run: ./gradlew buildPlugin
+
+    - name: Seed Integration Gradle Dependencies
+      id: seed-gradle-dependencies
+      if: ${{ contains(fromJSON(needs.prepare.outputs.matrix).*.containerized, true) }}
+      continue-on-error: true
+      shell: bash
+      run: |
+        set -euo pipefail
+        seed_gradle_home="$RUNNER_TEMP/gradle-dependency-seed"
+        ./gradlew --gradle-user-home "$seed_gradle_home" --no-daemon -p build-logic jar
+        tar --exclude='*.lock' --exclude=gc.properties --mode=a+rX \
+          -C "$seed_gradle_home/caches" -cf "$RUNNER_TEMP/gradle-dependency-cache.tar" modules-2
+
+    - name: Upload Integration Gradle Dependencies
+      id: upload-gradle-dependencies
+      if: ${{ steps.seed-gradle-dependencies.outcome == 'success' }}
+      continue-on-error: true
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact_prefix }}-gradle-dependency-cache
+        path: ${{ runner.temp }}/gradle-dependency-cache.tar
+        if-no-files-found: error
 
     - name: Trace Build Outputs
       shell: bash
@@ -137,6 +161,27 @@ jobs:
       uses: actions/setup-go@v7
       with:
         go-version: '1.25'
+
+    - name: Download Integration Gradle Dependencies
+      id: download-gradle-dependencies
+      if: ${{ matrix.containerized && needs.build.outputs.gradle_dependency_cache_available == 'true' }}
+      continue-on-error: true
+      uses: actions/download-artifact@v8
+      with:
+        name: ${{ inputs.artifact_prefix }}-gradle-dependency-cache
+        path: ${{ runner.temp }}/gradle-dependency-artifact
+
+    - name: Extract Integration Gradle Dependencies
+      if: ${{ steps.download-gradle-dependencies.outcome == 'success' }}
+      continue-on-error: true
+      shell: bash
+      run: |
+        set -euo pipefail
+        dependency_cache="$RUNNER_TEMP/gradle-dependency-cache"
+        mkdir -p "$dependency_cache"
+        tar -xf "$RUNNER_TEMP/gradle-dependency-artifact/gradle-dependency-cache.tar" -C "$dependency_cache"
+        test -d "$dependency_cache/modules-2"
+        echo "INTEGRATION_TEST_GRADLE_DEPENDENCY_CACHE=$dependency_cache" >> "$GITHUB_ENV"
 
     - name: Download Plugin Archive
       uses: actions/download-artifact@v8
