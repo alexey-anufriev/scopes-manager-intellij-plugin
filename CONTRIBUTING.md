@@ -63,7 +63,9 @@ The runner builds a local Docker image, mounts this repository read-only,
 copies it into a fresh workspace inside the container, excludes host build
 and IDE cache directories, and runs the Gradle task headlessly.
 
-CI seeds a Gradle dependency snapshot before the integration matrix runs.
+CI configures the root Gradle build to seed a dependency snapshot before the
+integration matrix runs. The snapshot includes the root plugin classpath and
+the dependencies of the included build logic.
 The runner accepts the extracted snapshot through
 `INTEGRATION_TEST_GRADLE_DEPENDENCY_CACHE` and mounts it read-only. Each
 container still has a fresh writable Gradle home for cache misses.
