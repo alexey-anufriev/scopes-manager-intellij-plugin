@@ -72,10 +72,32 @@ copy_test_artifacts() {
 
 clean_test_artifacts
 
+if [[ -f /gradle-cache.tar ]]; then
+  restored_home="$(mktemp -d "$HOME/gradle-cache.XXXXXX")"
+  if tar -xf /gradle-cache.tar -C "$restored_home" caches/modules-2 wrapper/dists; then
+    export GRADLE_USER_HOME="$restored_home"
+    echo "[isolated-test] Restored Gradle dependencies and wrapper distribution."
+  else
+    echo "[isolated-test] Could not restore the Gradle cache. Using a fresh Gradle home." >&2
+  fi
+fi
+
 set +e
 timeout --foreground "${timeout_value}" xvfb-run -a ./gradlew "$@" --stacktrace --info --no-daemon --rerun-tasks
 status=$?
 set -e
 
 copy_test_artifacts
+
+if [[ "$status" -eq 0 && "${EXPORT_GRADLE_CACHE:-false}" == "true" ]]; then
+  # Cache Maven modules and the Wrapper installation, leaving IDE installers behind.
+  if ! tar -cf "$artifacts_dir/.gradle-cache.tar" -C "$GRADLE_USER_HOME" \
+    --exclude='*.lock' --exclude='*.lck' --exclude='*.part' --exclude=gc.properties \
+    --exclude='caches/modules-2/files-2.1/*.tar.gz' --exclude='caches/modules-2/files-2.1/*.zip' \
+    caches/modules-2 wrapper/dists; then
+    rm -f "$artifacts_dir/.gradle-cache.tar"
+    echo "[isolated-test] Could not export the Gradle cache." >&2
+  fi
+fi
+
 exit "${status}"

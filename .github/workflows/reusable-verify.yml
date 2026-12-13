@@ -207,9 +207,21 @@ jobs:
     - name: Check Disk Space
       run: df -h
 
+    - name: Restore RustRover Gradle Cache
+      id: rustrover-cache
+      if: ${{ inputs.artifact_prefix == 'verify' && matrix.name == 'stable-integration-rustrover' }}
+      continue-on-error: true
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/rustrover-gradle-cache.tar
+        key: rustrover-gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'docker/integration-tests.Dockerfile') }}
+
     - name: Run Verification Task
       id: verify-task
       shell: bash
+      env:
+        INTEGRATION_TEST_GRADLE_CACHE_FILE: ${{ steps.rustrover-cache.outcome == 'success' && format('{0}/rustrover-gradle-cache.tar', runner.temp) || '' }}
+        INTEGRATION_TEST_GRADLE_CACHE_WRITE: ${{ steps.rustrover-cache.outcome == 'success' && steps.rustrover-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
       run: |
         set -euo pipefail
 
@@ -250,6 +262,14 @@ jobs:
         CHECK_NAME: EAP Compatibility / Verify ${{ matrix.name }}
       run: |
         python3 scripts/nightly_maven_central.py report "$CHECK_NAME" "Run Verification Task"
+
+    - name: Save RustRover Gradle Cache
+      if: ${{ steps.rustrover-cache.outcome == 'success' && steps.rustrover-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+      continue-on-error: true
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/rustrover-gradle-cache.tar
+        key: ${{ steps.rustrover-cache.outputs.cache-primary-key }}
 
     - name: Upload Test Results
       if: always()
