@@ -3,6 +3,7 @@ pluginManagement {
         mavenCentral {
             content {
                 excludeModule("org.gradle.kotlin.kotlin-dsl", "org.gradle.kotlin.kotlin-dsl.gradle.plugin")
+                excludeModule("org.gradle.kotlin", "gradle-kotlin-dsl-plugins")
             }
         }
         gradlePluginPortal()
