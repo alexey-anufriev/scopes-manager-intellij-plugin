@@ -5,6 +5,14 @@ on:
     - cron: '0 21 * * *'
   workflow_dispatch:
 
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: nightly-eap-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
 jobs:
   eap-compatibility:
     name: EAP Compatibility
@@ -12,3 +20,4 @@ jobs:
     with:
       artifact_prefix: nightly-eap
       matrix_targets: unit-tests,plugin-verifier,eap-integration
+      defer_maven_central_429: ${{ github.event_name == 'schedule' }}

@@ -10,6 +10,13 @@ on:
         required: false
         type: string
         default: full
+      defer_maven_central_429:
+        required: false
+        type: boolean
+        default: false
+
+env:
+  DEFER_MAVEN_CENTRAL_429: ${{ inputs.defer_maven_central_429 && github.event_name == 'schedule' }}
 
 jobs:
   prepare:
@@ -70,7 +77,7 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     outputs:
-      gradle_dependency_cache_available: ${{ steps.upload-gradle-dependencies.outcome == 'success' }}
+      plugin_archive_available: ${{ steps.upload-plugin.outcome == 'success' }}
 
     steps:
     - name: Fetch Sources
@@ -87,38 +94,27 @@ jobs:
         cache: gradle
 
     - name: Build Plugin Outputs
-      run: ./gradlew buildPlugin
+      id: build-plugin
+      run: bash scripts/run-ci-gradle-check.sh "$RUNNER_TEMP/build-plugin.log" ./gradlew buildPlugin
 
-    - name: Seed Integration Gradle Dependencies
-      id: seed-gradle-dependencies
-      if: ${{ contains(fromJSON(needs.prepare.outputs.matrix).*.containerized, true) }}
-      continue-on-error: true
-      shell: bash
+    - name: Report Maven Central 429
+      if: ${{ steps.build-plugin.outputs.maven_central_429 == 'true' }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
       run: |
-        set -euo pipefail
-        seed_gradle_home="$RUNNER_TEMP/gradle-dependency-seed"
-        # Root configuration resolves its plugin classpath and builds the included build logic.
-        ./gradlew --gradle-user-home "$seed_gradle_home" --no-daemon help
-        tar --exclude='*.lock' --exclude=gc.properties --mode=a+rX \
-          -C "$seed_gradle_home/caches" -cf "$RUNNER_TEMP/gradle-dependency-cache.tar" modules-2
-
-    - name: Upload Integration Gradle Dependencies
-      id: upload-gradle-dependencies
-      if: ${{ steps.seed-gradle-dependencies.outcome == 'success' }}
-      continue-on-error: true
-      uses: actions/upload-artifact@v7
-      with:
-        name: ${{ inputs.artifact_prefix }}-gradle-dependency-cache
-        path: ${{ runner.temp }}/gradle-dependency-cache.tar
-        if-no-files-found: error
+        python3 scripts/nightly_maven_central.py report \
+          "EAP Compatibility / Build Plugin Artifact" "Build Plugin Outputs"
 
     - name: Trace Build Outputs
+      if: ${{ steps.build-plugin.outputs.maven_central_429 != 'true' }}
       shell: bash
       run: |
         echo "build_distributions:"
         ls -lah build/distributions
 
     - name: Upload Plugin Archive
+      id: upload-plugin
+      if: ${{ steps.build-plugin.outputs.maven_central_429 != 'true' }}
       uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.artifact_prefix }}-plugin-archive
@@ -130,7 +126,7 @@ jobs:
     needs:
     - prepare
     - build
-    if: ${{ needs.prepare.outputs.matrix != '[]' }}
+    if: ${{ needs.prepare.outputs.matrix != '[]' && needs.build.outputs.plugin_archive_available == 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -162,27 +158,6 @@ jobs:
       uses: actions/setup-go@v7
       with:
         go-version: '1.25'
-
-    - name: Download Integration Gradle Dependencies
-      id: download-gradle-dependencies
-      if: ${{ matrix.containerized && needs.build.outputs.gradle_dependency_cache_available == 'true' }}
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.artifact_prefix }}-gradle-dependency-cache
-        path: ${{ runner.temp }}/gradle-dependency-artifact
-
-    - name: Extract Integration Gradle Dependencies
-      if: ${{ steps.download-gradle-dependencies.outcome == 'success' }}
-      continue-on-error: true
-      shell: bash
-      run: |
-        set -euo pipefail
-        dependency_cache="$RUNNER_TEMP/gradle-dependency-cache"
-        mkdir -p "$dependency_cache"
-        tar -xf "$RUNNER_TEMP/gradle-dependency-artifact/gradle-dependency-cache.tar" -C "$dependency_cache"
-        test -d "$dependency_cache/modules-2"
-        echo "INTEGRATION_TEST_GRADLE_DEPENDENCY_CACHE=$dependency_cache" >> "$GITHUB_ENV"
 
     - name: Download Plugin Archive
       uses: actions/download-artifact@v8
@@ -233,6 +208,7 @@ jobs:
       run: df -h
 
     - name: Run Verification Task
+      id: verify-task
       shell: bash
       run: |
         set -euo pipefail
@@ -254,65 +230,11 @@ jobs:
 
         echo "resolved_command=${cmd[*]}"
 
-        mkdir -p "$GITHUB_WORKSPACE/.ci/verify-logs"
         LOG_FILE="$GITHUB_WORKSPACE/.ci/verify-logs/${{ matrix.artifact_suffix }}.log"
-        : > "$LOG_FILE"
-
-        run_verification_command() {
-          if [ "${{ matrix.containerized }}" = "true" ]; then
-            scripts/run-isolated-integration-test.sh "${cmd[@]:1}"
-          else
-            "${cmd[@]}"
-          fi
-        }
-
-        retryable_dependency_failure() {
-          local attempt_log="$1"
-          local failure_summary
-          failure_summary=$(sed -n '/^\* What went wrong:/,/^\* Try:/p' "$attempt_log")
-
-          local dependency_failure='^[[:space:]>]*Could not (find [^[:space:]]+:[^[:space:]]+:[^[:space:]]+|(GET|HEAD|get resource) .?https?://)'
-          if grep -Eq "$dependency_failure" <<< "$failure_summary"; then
-            return 0
-          fi
-
-          # Gradle --info can log a 429 before summarizing it as a plugin lookup failure.
-          grep -Eq '^Plugin \[.*\] was not found' <<< "$failure_summary" &&
-            grep -Eq '^Failed to get resource: (GET|HEAD)\. \[HTTP 429: https://repo\.maven\.apache\.org/' "$attempt_log"
-        }
-
-        max_attempts=1
-        if [ "${{ matrix.containerized }}" = "true" ] || [ "${{ matrix.name }}" = "plugin-verifier" ]; then
-          max_attempts=3
+        if [ "${{ matrix.containerized }}" = "true" ]; then
+          cmd=(scripts/run-isolated-integration-test.sh "${cmd[@]:1}")
         fi
-
-        attempt=1
-        while [ "$attempt" -le "$max_attempts" ]; do
-          echo "verification_attempt=$attempt/$max_attempts" | tee -a "$LOG_FILE"
-          ATTEMPT_LOG="$GITHUB_WORKSPACE/.ci/verify-logs/${{ matrix.artifact_suffix }}-attempt-$attempt.log"
-
-          set +e
-          run_verification_command 2>&1 | tee "$ATTEMPT_LOG" | tee -a "$LOG_FILE"
-          command_status=${PIPESTATUS[0]}
-          set -e
-
-          if [ "$command_status" -eq 0 ]; then
-            break
-          fi
-
-          if [ "$attempt" -eq "$max_attempts" ] || ! retryable_dependency_failure "$ATTEMPT_LOG"; then
-            exit "$command_status"
-          fi
-
-          retry_delay=90
-          if [ "$attempt" -eq 2 ]; then
-            retry_delay=3600
-          fi
-
-          echo "Verification attempt $attempt failed with exit code $command_status; retrying in $retry_delay seconds." | tee -a "$LOG_FILE"
-          sleep "$retry_delay"
-          attempt=$((attempt + 1))
-        done
+        bash scripts/run-ci-gradle-check.sh "$LOG_FILE" "${cmd[@]}"
 
         FORBIDDEN_TASKS='^> Task :(buildPlugin|prepareSandbox)( |$)'
         if grep -Eq "$FORBIDDEN_TASKS" "$LOG_FILE"; then
@@ -320,6 +242,14 @@ jobs:
           grep -En "$FORBIDDEN_TASKS" "$LOG_FILE" >&2
           exit 1
         fi
+
+    - name: Report Maven Central 429
+      if: ${{ steps.verify-task.outputs.maven_central_429 == 'true' }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        CHECK_NAME: EAP Compatibility / Verify ${{ matrix.name }}
+      run: |
+        python3 scripts/nightly_maven_central.py report "$CHECK_NAME" "Run Verification Task"
 
     - name: Upload Test Results
       if: always()
