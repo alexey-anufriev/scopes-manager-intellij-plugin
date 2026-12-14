@@ -63,10 +63,11 @@ The runner builds a local Docker image, mounts this repository read-only,
 copies it into a fresh workspace inside the container, excludes host build
 and IDE cache directories, and runs the Gradle task headlessly.
 
-Stable RustRover snapshot jobs pilot a cross-run Gradle cache. Successful
-default-branch pushes can save downloaded Gradle dependencies and the Wrapper
-distribution. Later snapshot jobs can restore them into a fresh Gradle home.
-The archive excludes IDE installers and lock files.
+Each stable IDE integration job in the snapshot workflow has its own cross-run
+Gradle cache. Successful default-branch pushes can save downloaded Gradle
+dependencies and the Wrapper distribution. Later snapshot jobs for the same
+IDE can restore them into a fresh Gradle home. The archive excludes IDE
+installers and lock files.
 
 To try the same path locally, set `INTEGRATION_TEST_GRADLE_CACHE_FILE` to an
 archive path outside the repository. Set `INTEGRATION_TEST_GRADLE_CACHE_WRITE=true`
