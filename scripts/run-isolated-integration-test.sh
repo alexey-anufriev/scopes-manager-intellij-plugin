@@ -14,6 +14,10 @@ and IDE test caches are not mounted into the test run.
 Environment:
   INTEGRATION_TEST_IMAGE     Image tag to build/use. Default: scopes-manager-integration-tests:latest
   INTEGRATION_TEST_TIMEOUT   Timeout passed to timeout(1). Default: 30m
+  INTEGRATION_TEST_GRADLE_CACHE_FILE
+                             Optional path to a Gradle dependency and wrapper archive.
+  INTEGRATION_TEST_GRADLE_CACHE_WRITE
+                             Set to true to export the archive after a successful run.
 EOF
 }
 
@@ -54,7 +58,19 @@ docker_args=(
   -v "${artifacts_dir}:/artifacts"
 )
 
-exec docker run \
-  "${docker_args[@]}" \
-  "${image}" \
-  "$@"
+gradle_cache="${INTEGRATION_TEST_GRADLE_CACHE_FILE:-}"
+if [[ -f "$gradle_cache" ]]; then
+  docker_args+=(--mount "type=bind,source=$(realpath -- "$gradle_cache"),target=/gradle-cache.tar,readonly")
+fi
+
+if [[ -z "$gradle_cache" || "${INTEGRATION_TEST_GRADLE_CACHE_WRITE:-false}" != "true" ]]; then
+  exec docker run "${docker_args[@]}" "$image" "$@"
+fi
+
+docker run "${docker_args[@]}" -e EXPORT_GRADLE_CACHE=true "$image" "$@"
+exported_cache="$artifacts_dir/.gradle-cache.tar"
+if [[ -f "$exported_cache" ]]; then
+  if ! mv -- "$exported_cache" "$gradle_cache"; then
+    echo "[isolated-test] Could not collect the Gradle cache archive." >&2
+  fi
+fi
