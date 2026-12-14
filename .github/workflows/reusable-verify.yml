@@ -34,14 +34,14 @@ jobs:
           {"name":"unit-tests","command":"./gradlew test","artifact_suffix":"unit-tests","containerized":false},
           {"name":"plugin-verifier","command":"./gradlew verifyPlugin","artifact_suffix":"plugin-verifier","containerized":false},
           {"name":"legacy-integration-idea-2025-3","command":"./gradlew integrationTest2025_3 --stacktrace --info --no-daemon","artifact_suffix":"legacy-integration-idea-2025-3","containerized":true,"groups":["legacy-integration","integration"]},
-          {"name":"stable-integration-idea","command":"./gradlew integrationTestIdeaLatestRelease --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-idea","containerized":true,"groups":["stable-integration","integration"]},
-          {"name":"stable-integration-clion","command":"./gradlew integrationTestCLionLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-clion","containerized":true,"groups":["stable-integration","integration"]},
-          {"name":"stable-integration-goland","command":"./gradlew integrationTestGoLandLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-goland","containerized":true,"groups":["stable-integration","integration"]},
-          {"name":"stable-integration-pycharm","command":"./gradlew integrationTestPyCharmLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-pycharm","containerized":true,"groups":["stable-integration","integration"]},
-          {"name":"stable-integration-rider","command":"./gradlew integrationTestRiderLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-rider","containerized":true,"groups":["stable-integration","integration"]},
-          {"name":"stable-integration-rubymine","command":"./gradlew integrationTestRubyMineLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-rubymine","containerized":true,"groups":["stable-integration","integration"]},
-          {"name":"stable-integration-rustrover","command":"./gradlew integrationTestRustRoverLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-rustrover","containerized":true,"groups":["stable-integration","integration"]},
-          {"name":"stable-integration-webstorm","command":"./gradlew integrationTestWebStormLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-webstorm","containerized":true,"groups":["stable-integration","integration"]},
+          {"name":"stable-integration-idea","command":"./gradlew integrationTestIdeaLatestRelease --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-idea","containerized":true,"gradle_cache":"idea","groups":["stable-integration","integration"]},
+          {"name":"stable-integration-clion","command":"./gradlew integrationTestCLionLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-clion","containerized":true,"gradle_cache":"clion","groups":["stable-integration","integration"]},
+          {"name":"stable-integration-goland","command":"./gradlew integrationTestGoLandLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-goland","containerized":true,"gradle_cache":"goland","groups":["stable-integration","integration"]},
+          {"name":"stable-integration-pycharm","command":"./gradlew integrationTestPyCharmLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-pycharm","containerized":true,"gradle_cache":"pycharm","groups":["stable-integration","integration"]},
+          {"name":"stable-integration-rider","command":"./gradlew integrationTestRiderLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-rider","containerized":true,"gradle_cache":"rider","groups":["stable-integration","integration"]},
+          {"name":"stable-integration-rubymine","command":"./gradlew integrationTestRubyMineLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-rubymine","containerized":true,"gradle_cache":"rubymine","groups":["stable-integration","integration"]},
+          {"name":"stable-integration-rustrover","command":"./gradlew integrationTestRustRoverLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-rustrover","containerized":true,"gradle_cache":"rustrover","groups":["stable-integration","integration"]},
+          {"name":"stable-integration-webstorm","command":"./gradlew integrationTestWebStormLatest --stacktrace --info --no-daemon","artifact_suffix":"stable-integration-webstorm","containerized":true,"gradle_cache":"webstorm","groups":["stable-integration","integration"]},
           {"name":"eap-integration-idea","command":"./gradlew integrationTestIdeaLatestEap --stacktrace --info --no-daemon","artifact_suffix":"eap-integration-idea","containerized":true,"groups":["eap-integration","integration"]},
           {"name":"eap-integration-clion","command":"./gradlew integrationTestCLionLatestEap --stacktrace --info --no-daemon","artifact_suffix":"eap-integration-clion","containerized":true,"groups":["eap-integration","integration"]},
           {"name":"eap-integration-goland","command":"./gradlew integrationTestGoLandLatestEap --stacktrace --info --no-daemon","artifact_suffix":"eap-integration-goland","containerized":true,"groups":["eap-integration","integration"]},
@@ -207,21 +207,21 @@ jobs:
     - name: Check Disk Space
       run: df -h
 
-    - name: Restore RustRover Gradle Cache
-      id: rustrover-cache
-      if: ${{ inputs.artifact_prefix == 'verify' && matrix.name == 'stable-integration-rustrover' }}
+    - name: Restore Integration Gradle Cache
+      id: integration-cache
+      if: ${{ inputs.artifact_prefix == 'verify' && matrix.gradle_cache }}
       continue-on-error: true
       uses: actions/cache/restore@v6
       with:
-        path: ${{ runner.temp }}/rustrover-gradle-cache.tar
-        key: rustrover-gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'docker/integration-tests.Dockerfile') }}
+        path: ${{ runner.temp }}/${{ matrix.gradle_cache }}-gradle-cache.tar
+        key: ${{ matrix.gradle_cache }}-gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'docker/integration-tests.Dockerfile') }}
 
     - name: Run Verification Task
       id: verify-task
       shell: bash
       env:
-        INTEGRATION_TEST_GRADLE_CACHE_FILE: ${{ steps.rustrover-cache.outcome == 'success' && format('{0}/rustrover-gradle-cache.tar', runner.temp) || '' }}
-        INTEGRATION_TEST_GRADLE_CACHE_WRITE: ${{ steps.rustrover-cache.outcome == 'success' && steps.rustrover-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        INTEGRATION_TEST_GRADLE_CACHE_FILE: ${{ steps.integration-cache.outcome == 'success' && format('{0}/{1}-gradle-cache.tar', runner.temp, matrix.gradle_cache) || '' }}
+        INTEGRATION_TEST_GRADLE_CACHE_WRITE: ${{ steps.integration-cache.outcome == 'success' && steps.integration-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
       run: |
         set -euo pipefail
 
@@ -263,13 +263,13 @@ jobs:
       run: |
         python3 scripts/nightly_maven_central.py report "$CHECK_NAME" "Run Verification Task"
 
-    - name: Save RustRover Gradle Cache
-      if: ${{ steps.rustrover-cache.outcome == 'success' && steps.rustrover-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    - name: Save Integration Gradle Cache
+      if: ${{ steps.integration-cache.outcome == 'success' && steps.integration-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
       continue-on-error: true
       uses: actions/cache/save@v6
       with:
-        path: ${{ runner.temp }}/rustrover-gradle-cache.tar
-        key: ${{ steps.rustrover-cache.outputs.cache-primary-key }}
+        path: ${{ runner.temp }}/${{ matrix.gradle_cache }}-gradle-cache.tar
+        key: ${{ steps.integration-cache.outputs.cache-primary-key }}
 
     - name: Upload Test Results
       if: always()
