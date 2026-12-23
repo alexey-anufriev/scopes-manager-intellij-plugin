@@ -11,7 +11,10 @@ from urllib.request import Request, urlopen
 
 
 RATE_LIMIT_STEP = "Report Maven Central 429"
-MAVEN_CENTRAL = r"https://(?:repo\.maven\.apache\.org|repo1\.maven\.org)/maven2/"
+MAVEN_CENTRAL = (
+    r"https://(?:repo\.maven\.apache\.org|repo1\.maven\.org"
+    r"|maven-central\.storage-download\.googleapis\.com)/maven2/"
+)
 FAILURE_SUMMARY = re.compile(
     r"^\* What went wrong:\n(.*?)(?=^\* (?:Try:|Exception is:|What went wrong:)|\Z)",
     re.MULTILINE | re.DOTALL,

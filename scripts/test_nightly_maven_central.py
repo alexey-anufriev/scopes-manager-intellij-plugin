@@ -9,6 +9,7 @@ from nightly_maven_central import RATE_LIMIT_STEP, is_maven_central_rate_limit, 
 
 
 CENTRAL = "https://repo.maven.apache.org/maven2"
+MIRROR = "https://maven-central.storage-download.googleapis.com/maven2"
 MARKER = (
     "org/gradle/kotlin/kotlin-dsl/org.gradle.kotlin.kotlin-dsl.gradle.plugin/"
     "6.7.13/org.gradle.kotlin.kotlin-dsl.gradle.plugin-6.7.13.pom"
@@ -54,6 +55,7 @@ class ClassificationTest(unittest.TestCase):
         for log in (DIRECT_429, PLUGIN_429, task_resolution_failure):
             with self.subTest(log=log):
                 self.assertTrue(is_maven_central_rate_limit(log))
+                self.assertTrue(is_maven_central_rate_limit(log.replace(CENTRAL, MIRROR)))
 
     def test_other_failures_are_kept(self):
         for log in (
@@ -62,6 +64,7 @@ class ClassificationTest(unittest.TestCase):
             PLUGIN_429.splitlines()[0] + "\n" + TEST_FAILURE,
             DIRECT_429 + COMPATIBILITY_FAILURE,
             DIRECT_429.replace(CENTRAL, "https://other.example/maven2"),
+            DIRECT_429.replace(CENTRAL, MIRROR) + TEST_FAILURE,
             DIRECT_429.replace("status code 429", "status code 503"),
             PLUGIN_429.replace("6.7.13'] was not found", "6.7.14'] was not found"),
             PLUGIN_429.replace("HTTP 429", "HTTP 404"),
@@ -171,7 +174,9 @@ class CheckRunnerTest(unittest.TestCase):
         runner = Path(__file__).with_name("run-ci-gradle-check.sh")
         for defer, result, log, exit_code, marker in (
             ("false", 17, DIRECT_429, 17, False),
+            ("false", 17, DIRECT_429.replace(CENTRAL, MIRROR), 17, False),
             ("true", 17, DIRECT_429, 0, True),
+            ("true", 17, DIRECT_429.replace(CENTRAL, MIRROR), 0, True),
             ("true", 17, TEST_FAILURE, 17, False),
             ("true", 17, COMPATIBILITY_FAILURE, 17, False),
             ("true", 0, PLUGIN_429, 0, False),
