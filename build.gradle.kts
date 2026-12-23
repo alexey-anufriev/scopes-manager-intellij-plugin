@@ -15,7 +15,7 @@ version = "2.0.0"
 val ide = providers.gradleProperty("ide").getOrElse("IU")
 
 repositories {
-    mavenCentral()
+    maven("https://maven-central.storage-download.googleapis.com/maven2/")
     intellijPlatform {
         defaultRepositories()
     }
